@@ -33,6 +33,8 @@ import numpy as np
 import osqp
 import scipy.sparse as sp
 
+from humanoid.mujoco_rl.mujoco_humanoid_env import JOINT_NAMES, TAU_LIMIT
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 XML_PATH = os.path.join(REPO_ROOT, "resources", "robots", "XBot", "mjcf", "XBot-L-train.xml")
 
@@ -118,8 +120,12 @@ class QPBalanceController:
             self.B[model.jnt_dofadr[model.actuator_trnid[i, 0]], i] = 1.0
         self.S_joint = self.B.T  # selects actuated-joint rows out of qdd/qvel
 
-        self.ctrl_lo = model.actuator_ctrlrange[:, 0].copy()
-        self.ctrl_hi = model.actuator_ctrlrange[:, 1].copy()
+        # The MJCF ctrlrange (+-200 Nm on most joints) is looser than the URDF-based
+        # limits the training env enforces, so clip to the tighter of the two.
+        limit_of = dict(zip(JOINT_NAMES, TAU_LIMIT))
+        limit = np.array([limit_of[model.joint(model.actuator_trnid[i, 0]).name] for i in range(self.nu)])
+        self.ctrl_lo = np.maximum(model.actuator_ctrlrange[:, 0], -limit)
+        self.ctrl_hi = np.minimum(model.actuator_ctrlrange[:, 1], limit)
 
     def compute_torque(self, data, com_des, stance_bodies=(LEFT_FOOT_BODY, RIGHT_FOOT_BODY), swing_task=None):
         """stance_bodies: foot bodies currently in contact (2 corner points each).
