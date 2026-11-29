@@ -30,7 +30,6 @@ from humanoid.mujoco_rl.mujoco_humanoid_env import (
     MujocoHumanoidEnv, FALL_HEIGHT, FALL_ROLL_PITCH, quat_to_euler)
 from humanoid.walking.heading import apply_heading_command, yaw_of
 from humanoid.walking.lipm_walker import LipmWalker
-from humanoid.walking.qp_walker import QPWalker
 from humanoid.walking.stabiliser import StandingStabiliser
 
 MIN_SURVIVAL = 0.8
@@ -162,6 +161,7 @@ def main():
         seeds = range(args.first_seed, args.first_seed + args.episodes)
         torque = args.torque and not policy
         if torque:
+            from humanoid.walking.qp_walker import QPWalker  # needs osqp
             walker = QPWalker(env.model, cmd, step_height=args.step_height, double_support=args.double_support)
         elif policy:
             controller = policy_controller(policy)
