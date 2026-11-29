@@ -158,6 +158,20 @@ trained with those limits. The viewer needs a display.
 
 Checks the policy under a second physics engine.
 
+### Checks and evaluation (simulation only)
+
+```bash
+python humanoid/scripts/check_torque_limits.py   # URDF vs MJCF vs training env limits
+python humanoid/scripts/eval_locomotion.py --controller policy --model logs/XBot_ppo/exported/policies/policy_example.pt
+```
+
+`check_torque_limits.py` currently reports that the three MJCF files allow
++-200 Nm on the hip roll/yaw and both ankle joints, where the URDF x 0.85 and the
+training environment give 85 Nm. `eval_locomotion.py` scores any controller
+(`lipm`, `lipm_stab`, `qp`, `policy`) on survival, distance, heading drift and
+50 N pelvis pushes; the pass rules are in its docstring. The walkers in
+`humanoid/walking/` do not pass the 0.2 m/s gate.
+
 ### 6. ROS 2 + Gazebo Sim
 
 ```bash
