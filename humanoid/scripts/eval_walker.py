@@ -39,6 +39,8 @@ MAX_HEADING_DEG = 15.0
 
 def gate(episodes, cmd):
     """episodes: dicts with fell, dx, alive_s, heading_deg."""
+    if not episodes:
+        raise ValueError('gate needs at least one episode')
     survivors = [e for e in episodes if not e['fell']]
     survival = len(survivors) / len(episodes)
     alive = sum(e['alive_s'] for e in episodes)

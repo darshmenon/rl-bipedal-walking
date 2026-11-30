@@ -40,6 +40,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--episodes', type=int, default=6)
     args = parser.parse_args()
+    if args.episodes < 1:
+        parser.error('--episodes must be at least 1')
     env = MujocoHumanoidEnv(f'{LEGGED_GYM_ROOT_DIR}/resources/robots/XBot/mjcf/XBot-L-train.xml',
                             episode_length_s=10.0, cmd_vx=CMD)
     results = {}

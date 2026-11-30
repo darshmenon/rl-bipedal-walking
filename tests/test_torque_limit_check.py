@@ -1,8 +1,5 @@
-import numpy as np
-import pytest
-
 from humanoid.mujoco_rl.mujoco_humanoid_env import JOINT_NAMES, TAU_LIMIT
-from humanoid.scripts.check_torque_limits import SAFETY, check
+from humanoid.scripts.check_torque_limits import SAFETY, check, main
 
 URDF = '<robot>%s</robot>'
 JOINT = '<joint name="%s" type="revolute"><limit lower="-1" upper="1" effort="%g" velocity="1"/></joint>'
@@ -55,3 +52,14 @@ def test_repository_files_fail_on_the_known_mjcf_mismatch():
     problems = check()
     assert all('ctrlrange' in p for p in problems)
     assert not any(p.startswith('env:') or p.startswith('urdf:') for p in problems)
+
+
+def test_missing_or_malformed_files_give_a_message_not_a_traceback(tmp_path, capsys):
+    good_urdf, good_mjcf = write(tmp_path)
+    bad = tmp_path / 'bad.xml'
+    bad.write_text('<robot><joint')
+    assert main(['--urdf', str(tmp_path / 'none.urdf'), '--mjcf', good_mjcf[0]]) == 2
+    assert main(['--urdf', good_urdf, '--mjcf', str(tmp_path / 'none.xml')]) == 2
+    assert main(['--urdf', str(bad), '--mjcf', good_mjcf[0]]) == 2
+    err = capsys.readouterr().err
+    assert 'none.urdf' in err and 'none.xml' in err and 'bad.xml' in err

@@ -74,6 +74,23 @@ class PushedWalker:
         return self.walker.torques(data, t)
 
 
+def argument_error(args):
+    """A message if the arguments would give a meaningless or crashing run, else None."""
+    if args.episodes < 1:
+        return '--episodes must be at least 1'
+    if args.push_episodes < 1:
+        return '--push_episodes must be at least 1'
+    if args.episode_length_s <= PUSH_START_S + PUSH_DURATION_S + 1.0:
+        return (f'--episode_length_s must exceed {PUSH_START_S + PUSH_DURATION_S + 1.0:g} s '
+                'so the push happens and its recovery is observed')
+    if args.controller == 'policy':
+        if not args.model:
+            return '--controller policy needs --model'
+        if not os.path.isfile(args.model):
+            return f'--model file not found: {args.model}'
+    return None
+
+
 def push_passes(upright_counts, episodes):
     """upright_counts: {direction: episodes that stayed upright}."""
     return all(n / episodes >= MIN_PUSH_UPRIGHT for n in upright_counts.values())
@@ -125,8 +142,9 @@ def main():
     parser.add_argument('--push_n', type=float, default=50.0)
     parser.add_argument('--push_episodes', type=int, default=5)
     args = parser.parse_args()
-    if args.controller == 'policy' and not args.model:
-        parser.error('--controller policy needs --model')
+    error = argument_error(args)
+    if error:
+        parser.error(error)
 
     qp = dict(dcm_gain=args.qp_dcm_gain, foot_gain=args.qp_foot_gain)
     print('simulation only: MuJoCo, no hardware')

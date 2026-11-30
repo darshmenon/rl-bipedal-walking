@@ -32,10 +32,17 @@ URDF = f'{ROBOT_DIR}/urdf/XBot-L.urdf'
 MJCFS = [f'{ROBOT_DIR}/mjcf/{name}' for name in ('XBot-L.xml', 'XBot-L-train.xml', 'XBot-L-terrain.xml')]
 
 
+def parse(path):
+    try:
+        return ET.parse(path).getroot()
+    except ET.ParseError as error:
+        raise ValueError(f'{path}: not valid XML ({error})') from error
+
+
 def urdf_efforts(path):
     """{joint name: effort} for every joint that has one."""
     efforts = {}
-    for joint in ET.parse(path).getroot().iter('joint'):
+    for joint in parse(path).iter('joint'):
         limit = joint.find('limit')
         if limit is not None and limit.get('effort') is not None:
             efforts[joint.get('name')] = float(limit.get('effort'))
@@ -45,7 +52,7 @@ def urdf_efforts(path):
 def mjcf_ranges(path):
     """{joint name: [(low, high), ...]} over every <motor> that drives it."""
     ranges = {}
-    for motor in ET.parse(path).getroot().iter('motor'):
+    for motor in parse(path).iter('motor'):
         values = [float(v) for v in motor.get('ctrlrange', '').split()]
         ranges.setdefault(motor.get('joint'), []).append(tuple(values) if len(values) == 2 else None)
     return ranges
@@ -78,12 +85,16 @@ def check(urdf_path=URDF, mjcf_paths=MJCFS, env_limits=None, names=JOINT_NAMES):
     return problems
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--urdf', default=URDF)
     parser.add_argument('--mjcf', nargs='+', default=MJCFS)
-    args = parser.parse_args()
-    problems = check(args.urdf, args.mjcf)
+    args = parser.parse_args(argv)
+    try:
+        problems = check(args.urdf, args.mjcf)
+    except (OSError, ValueError) as error:
+        print(f'cannot read model files: {error}', file=sys.stderr)
+        return 2
     for p in problems:
         print(p)
     print(f'torque limits: {"FAIL" if problems else "pass"} ({len(problems)} problems, '

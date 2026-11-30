@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from humanoid import LEGGED_GYM_ROOT_DIR
 from humanoid.mujoco_rl.mujoco_humanoid_env import MujocoHumanoidEnv
@@ -67,3 +66,23 @@ def test_tuning_picks_survival_then_distance():
     results = {(1, 1): dict(survival=0.8, disp_ratio=1.0), (2, 1): dict(survival=1.0, disp_ratio=0.6),
                (3, 1): dict(survival=1.0, disp_ratio=0.9)}
     assert best_pair(results) == (3, 1)
+
+
+def test_argument_validation_rejects_vacuous_runs(tmp_path):
+    from argparse import Namespace
+    from humanoid.scripts.eval_locomotion import argument_error
+    ok = Namespace(controller='lipm', model=None, episodes=10, push_episodes=5, episode_length_s=10.0,
+                   commands=[0.0, 0.2])
+    assert argument_error(ok) is None
+    assert 'episodes' in argument_error(Namespace(**dict(vars(ok), episodes=0)))
+    assert 'push_episodes' in argument_error(Namespace(**dict(vars(ok), push_episodes=-1)))
+    assert 'episode_length_s' in argument_error(Namespace(**dict(vars(ok), episode_length_s=3.0)))
+    assert '--model' in argument_error(Namespace(**dict(vars(ok), controller='policy')))
+    assert 'none.pt' in argument_error(Namespace(**dict(vars(ok), controller='policy', model=str(tmp_path / 'none.pt'))))
+
+
+def test_gate_refuses_an_empty_episode_list():
+    from humanoid.scripts.eval_walker import gate
+    import pytest
+    with pytest.raises(ValueError):
+        gate([], 0.2)
