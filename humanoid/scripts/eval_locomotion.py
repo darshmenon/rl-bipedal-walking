@@ -84,11 +84,11 @@ def verdict(gate_results, upright_counts, push_episodes):
     return bool(all(r['passed'] for r in gate_results) and push_passes(upright_counts, push_episodes))
 
 
-def make_runner(kind, env, cmd, model=None):
+def make_runner(kind, env, cmd, model=None, qp_kwargs=None):
     """Return run(seed, direction=None, newtons=0) -> episode dict for the controller kind."""
     if kind == 'qp':
         from humanoid.walking.qp_walker import QPWalker  # needs osqp
-        walker = QPWalker(env.model, cmd)
+        walker = QPWalker(env.model, cmd, **(qp_kwargs or {}))
 
         def run(seed, direction=None, newtons=0.0):
             w = PushedWalker(walker, env, direction, newtons) if direction else walker
@@ -120,19 +120,22 @@ def main():
     parser.add_argument('--commands', type=float, nargs='+', default=[0.0, 0.2])
     parser.add_argument('--episodes', type=int, default=10)
     parser.add_argument('--episode_length_s', type=float, default=10.0)
+    parser.add_argument('--qp_dcm_gain', type=float, default=1.0)
+    parser.add_argument('--qp_foot_gain', type=float, default=1.0)
     parser.add_argument('--push_n', type=float, default=50.0)
     parser.add_argument('--push_episodes', type=int, default=5)
     args = parser.parse_args()
     if args.controller == 'policy' and not args.model:
         parser.error('--controller policy needs --model')
 
+    qp = dict(dcm_gain=args.qp_dcm_gain, foot_gain=args.qp_foot_gain)
     print('simulation only: MuJoCo, no hardware')
     env = MujocoHumanoidEnv(f'{LEGGED_GYM_ROOT_DIR}/resources/robots/XBot/mjcf/XBot-L-train.xml',
                             episode_length_s=args.episode_length_s)
     results = []
     for cmd in args.commands:
         env.cmd_vx = cmd
-        run = make_runner(args.controller, env, cmd, args.model)
+        run = make_runner(args.controller, env, cmd, args.model, qp)
         r = gate([run(seed) for seed in range(args.episodes)], cmd)
         results.append(r)
         print(f'cmd {cmd:+.2f} survive {r["survival"]:.0%} alive {r["alive_s"]:.1f}s disp/cmd {r["disp_ratio"]:.2f} '
@@ -140,7 +143,7 @@ def main():
 
     push_cmd = next((c for c in args.commands if c), 0.0)
     env.cmd_vx = push_cmd
-    run = make_runner(args.controller, env, push_cmd, args.model)
+    run = make_runner(args.controller, env, push_cmd, args.model, qp)
     upright = {}
     for direction in DIRECTIONS:
         eps = [run(PUSH_SEED + i, direction, args.push_n) for i in range(args.push_episodes)]

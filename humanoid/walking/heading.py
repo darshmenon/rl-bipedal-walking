@@ -1,6 +1,7 @@
 """Heading-hold yaw command, as used when the Isaac Gym policies were trained."""
 import math
 
+import gymnasium as gym
 import numpy as np
 
 from humanoid.mujoco_rl.mujoco_humanoid_env import NUM_SINGLE_OBS, OBS_SCALES
@@ -26,3 +27,23 @@ def apply_heading_command(env, obs, target=0.0, gain=0.5):
     obs = obs.copy()
     obs[-NUM_SINGLE_OBS + DYAW_OBS_INDEX] = value
     return obs
+
+
+class HeadingHold(gym.Wrapper):
+    """
+    Applies apply_heading_command to every observation, so training sees the
+    same yaw command as evaluation. Wrap the MujocoHumanoidEnv directly (inside
+    Monitor). cmd_dyaw is overwritten each step, so it is for target heading 0 only.
+    """
+
+    def __init__(self, env, target=0.0, gain=0.5):
+        super().__init__(env)
+        self.target, self.gain = target, gain
+
+    def reset(self, **kwargs):
+        obs, info = self.env.reset(**kwargs)
+        return apply_heading_command(self.env.unwrapped, obs, self.target, self.gain), info
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = self.env.step(action)
+        return apply_heading_command(self.env.unwrapped, obs, self.target, self.gain), reward, terminated, truncated, info

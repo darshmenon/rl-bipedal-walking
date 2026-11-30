@@ -60,3 +60,10 @@ def test_wrappers_apply_the_force_in_the_window_and_delegate():
     assert pushed.torques(env.data, PUSH_START_S + 0.01).tolist() == [0, 30]
     assert pushed.torques(env.data, 0.0).tolist() == [0, 0]
     env.close()
+
+
+def test_tuning_picks_survival_then_distance():
+    from humanoid.scripts.tune_qp_walker import best_pair
+    results = {(1, 1): dict(survival=0.8, disp_ratio=1.0), (2, 1): dict(survival=1.0, disp_ratio=0.6),
+               (3, 1): dict(survival=1.0, disp_ratio=0.9)}
+    assert best_pair(results) == (3, 1)

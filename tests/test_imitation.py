@@ -13,7 +13,7 @@ from gymnasium import spaces
 
 from humanoid import LEGGED_GYM_ROOT_DIR
 from humanoid.imitation.bc_dagger import actor_modules, collect, copy_actor, dagger, fit, make_student
-from humanoid.mujoco_rl.mujoco_humanoid_env import MujocoHumanoidEnv, NUM_SINGLE_OBS
+from humanoid.mujoco_rl.mujoco_humanoid_env import MujocoHumanoidEnv, NUM_SINGLE_OBS, OBS_SCALES
 from humanoid.scripts.imitate import student_matches
 from humanoid.walking.heading import DYAW_OBS_INDEX, apply_heading_command
 
@@ -146,4 +146,16 @@ def test_example_policy_copies_exactly():
     x = torch.randn(8, env.observation_space.shape[0])
     with torch.no_grad():
         torch.testing.assert_close(outputs(model, x), teacher(x))
+    env.close()
+
+
+def test_heading_hold_wrapper_commands_a_yaw_correction_every_step():
+    from humanoid.walking.heading import HeadingHold
+    env = HeadingHold(MujocoHumanoidEnv(f'{LEGGED_GYM_ROOT_DIR}/resources/robots/XBot/mjcf/XBot-L-train.xml'))
+    obs, _ = env.reset(seed=0)
+    base = env.unwrapped
+    base.data.qpos[3:7] = [np.cos(0.2), 0, 0, np.sin(0.2)]  # yaw 0.4
+    obs, *_ = env.step(np.zeros(12, np.float32))
+    assert base.cmd_dyaw < 0
+    assert obs[-NUM_SINGLE_OBS + DYAW_OBS_INDEX] == pytest.approx(base.cmd_dyaw * OBS_SCALES['ang_vel'])
     env.close()

@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from humanoid import LEGGED_GYM_ROOT_DIR
 from humanoid.mujoco_rl.mujoco_humanoid_env import MujocoHumanoidEnv, NUM_OBS, LIMIT_PROFILES
+from humanoid.walking.heading import HeadingHold
 
 
 class ProgressCallback(BaseCallback):
@@ -83,9 +84,10 @@ class ProgressCallback(BaseCallback):
             os.remove(old)
 
 
-def make_env(xml_path, randomize_cmd=False, limits='current'):
+def make_env(xml_path, randomize_cmd=False, limits='current', heading_hold=False):
     def _init():
-        return Monitor(MujocoHumanoidEnv(xml_path, randomize_cmd=randomize_cmd, limits=limits))
+        env = MujocoHumanoidEnv(xml_path, randomize_cmd=randomize_cmd, limits=limits)
+        return Monitor(HeadingHold(env) if heading_hold else env)
     return _init
 
 
@@ -110,6 +112,8 @@ def main():
     parser.add_argument('--total_timesteps', type=int, default=2_000_000)
     parser.add_argument('--terrain', action='store_true')
     parser.add_argument('--randomize_cmd', action='store_true', help='resample cmd_vx each episode')
+    parser.add_argument('--heading_hold', action='store_true',
+                        help='drive cmd_dyaw from the heading error, as in the Isaac training and eval scripts')
     parser.add_argument('--limits', choices=list(LIMIT_PROFILES), default='current',
                         help="use 'legacy' to resume checkpoints trained with clip 18 / torque 200")
     parser.add_argument('--resume', type=str, default=None, help='path to a .zip checkpoint to resume from')
@@ -122,7 +126,7 @@ def main():
     os.makedirs(log_dir, exist_ok=True)
 
     vec_cls = SubprocVecEnv if args.num_envs > 1 else DummyVecEnv
-    env = vec_cls([make_env(xml_path, args.randomize_cmd, args.limits) for _ in range(args.num_envs)])
+    env = vec_cls([make_env(xml_path, args.randomize_cmd, args.limits, args.heading_hold) for _ in range(args.num_envs)])
 
     policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[768, 256, 128]))
 

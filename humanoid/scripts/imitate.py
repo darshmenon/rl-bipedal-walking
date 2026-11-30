@@ -8,8 +8,8 @@ Make an SB3 student of an exported policy, and compare the two.
     # teacher vs student: falls, distance, heading
     python humanoid/scripts/imitate.py eval --student logs/XBot_imitation_dagger/student.zip
 
-student.zip can be passed to train_mujoco.py --resume (note: training there does
-not apply the heading-hold command used here).
+student.zip can be passed to train_mujoco.py --resume; add --heading_hold there so
+training sees the same heading-hold command as the evaluation here.
 """
 import argparse
 import os
