@@ -39,6 +39,10 @@ LIMIT_PROFILES = {
 }
 CMD_VX_RANGE = (-0.3, 0.6)  # matches humanoid_config.commands.ranges.lin_vel_x
 CLIP_OBS = 18.0
+# Ranges used when randomize_dynamics=True: multipliers on floor/foot friction, all body
+# masses and inertias, and the PD stiffness KP, plus a chance of a one-step action delay.
+# Drawn once per episode.
+RANDOMIZATION = dict(friction=(0.5, 1.5), mass=(0.9, 1.1), kp=(0.9, 1.1), delay_prob=0.5)
 CYCLE_TIME = 0.64
 BASE_HEIGHT_TARGET = 0.89
 FALL_HEIGHT = 0.5
@@ -81,7 +85,8 @@ class MujocoHumanoidEnv(gym.Env):
     metadata = {"render_modes": ["human"], "render_fps": 100}
 
     def __init__(self, xml_path, render_mode=None, sim_dt=0.001, decimation=10,
-                 episode_length_s=24.0, cmd_vx=0.4, cmd_vy=0.0, cmd_dyaw=0.0, randomize_cmd=False, limits='current'):
+                 episode_length_s=24.0, cmd_vx=0.4, cmd_vy=0.0, cmd_dyaw=0.0, randomize_cmd=False, limits='current',
+                 randomize_dynamics=False):
         super().__init__()
         self.model = mujoco.MjModel.from_xml_path(xml_path)
         self.model.opt.timestep = sim_dt
@@ -94,6 +99,11 @@ class MujocoHumanoidEnv(gym.Env):
 
         self.cmd_vx, self.cmd_vy, self.cmd_dyaw = cmd_vx, cmd_vy, cmd_dyaw
         self.randomize_cmd = randomize_cmd
+        self.randomize_dynamics = randomize_dynamics
+        self._nominal = dict(friction=self.model.geom_friction.copy(), mass=self.model.body_mass.copy(),
+                             inertia=self.model.body_inertia.copy())
+        self.kp, self.delay = KP, False
+        self._delayed_action = np.zeros(12)
         self.tau_limit = LIMIT_PROFILES[limits]['tau_limit']
         self.clip_actions = LIMIT_PROFILES[limits]['clip_actions']
 
@@ -149,9 +159,26 @@ class MujocoHumanoidEnv(gym.Env):
         self.hist_obs.pop(0)
         return np.concatenate(self.hist_obs).astype(np.float32)
 
+    def _randomize_dynamics(self):
+        """Nominal values when off; otherwise one random draw per episode."""
+        m = self.model
+        scale = dict(friction=1.0, mass=1.0, kp=1.0)
+        self.delay = False
+        if self.randomize_dynamics:
+            scale = {k: float(self.np_random.uniform(*RANDOMIZATION[k])) for k in scale}
+            self.delay = bool(self.np_random.random() < RANDOMIZATION['delay_prob'])
+        m.geom_friction[:] = self._nominal['friction']
+        m.geom_friction[:, 0] *= scale['friction']
+        m.body_mass[:] = self._nominal['mass'] * scale['mass']
+        m.body_inertia[:] = self._nominal['inertia'] * scale['mass']
+        self.kp = KP * scale['kp']
+        self._delayed_action = np.zeros(12)
+        self.dynamics_scale = scale
+
     def reset(self, *, seed=None, restart=None, options=None):
         super().reset(seed=seed)
         mujoco.mj_resetData(self.model, self.data)
+        self._randomize_dynamics()
         # base_link's <body pos="0 0 0.88"> is baked into forward kinematics
         # separately from qpos -- the free joint's qpos[2] is a TRANSLATION ON
         # TOP OF that pos, not an absolute world height. Read the compiled
@@ -189,12 +216,14 @@ class MujocoHumanoidEnv(gym.Env):
 
     def step(self, action):
         action = np.clip(action, -self.clip_actions, self.clip_actions).astype(np.float64)
+        if self.delay:  # act on the previous step's command
+            action, self._delayed_action = self._delayed_action, action
         target_q = action * ACTION_SCALE
 
         for _ in range(self.decimation):
             q = self.data.qpos[self.joint_qpos_adr]
             dq = self.data.qvel[self.joint_qvel_adr]
-            tau = (target_q - q) * KP + (0.0 - dq) * KD
+            tau = (target_q - q) * self.kp + (0.0 - dq) * KD
             tau_demand = tau
             tau = np.clip(tau, -self.tau_limit, self.tau_limit)
             self.data.ctrl[:] = tau

@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from humanoid import LEGGED_GYM_ROOT_DIR
 from humanoid.mujoco_rl.mujoco_humanoid_env import MujocoHumanoidEnv, NUM_OBS, LIMIT_PROFILES
+from humanoid.imitation.warmup import FreezeActor
 from humanoid.walking.heading import HeadingHold
 
 
@@ -84,9 +85,10 @@ class ProgressCallback(BaseCallback):
             os.remove(old)
 
 
-def make_env(xml_path, randomize_cmd=False, limits='current', heading_hold=False):
+def make_env(xml_path, randomize_cmd=False, limits='current', heading_hold=False, randomize_dynamics=False):
     def _init():
-        env = MujocoHumanoidEnv(xml_path, randomize_cmd=randomize_cmd, limits=limits)
+        env = MujocoHumanoidEnv(xml_path, randomize_cmd=randomize_cmd, limits=limits,
+                                randomize_dynamics=randomize_dynamics)
         return Monitor(HeadingHold(env) if heading_hold else env)
     return _init
 
@@ -114,6 +116,10 @@ def main():
     parser.add_argument('--randomize_cmd', action='store_true', help='resample cmd_vx each episode')
     parser.add_argument('--heading_hold', action='store_true',
                         help='drive cmd_dyaw from the heading error, as in the Isaac training and eval scripts')
+    parser.add_argument('--randomize_dynamics', action='store_true',
+                        help='per-episode friction, mass, PD stiffness and one-step action delay (RANDOMIZATION in the env)')
+    parser.add_argument('--warmup_steps', type=int, default=0,
+                        help='keep the actor frozen for this many steps so only the critic learns (use with --resume)')
     parser.add_argument('--limits', choices=list(LIMIT_PROFILES), default='current',
                         help="use 'legacy' to resume checkpoints trained with clip 18 / torque 200")
     parser.add_argument('--resume', type=str, default=None, help='path to a .zip checkpoint to resume from')
@@ -126,7 +132,7 @@ def main():
     os.makedirs(log_dir, exist_ok=True)
 
     vec_cls = SubprocVecEnv if args.num_envs > 1 else DummyVecEnv
-    env = vec_cls([make_env(xml_path, args.randomize_cmd, args.limits, args.heading_hold) for _ in range(args.num_envs)])
+    env = vec_cls([make_env(xml_path, args.randomize_cmd, args.limits, args.heading_hold, args.randomize_dynamics) for _ in range(args.num_envs)])
 
     policy_kwargs = dict(net_arch=dict(pi=[512, 256, 128], vf=[768, 256, 128]))
 
@@ -161,7 +167,7 @@ def main():
     )
 
     progress_cb = ProgressCallback(log_dir)
-    model.learn(total_timesteps=args.total_timesteps, callback=[checkpoint_cb, progress_cb], progress_bar=False)
+    model.learn(total_timesteps=args.total_timesteps, callback=[FreezeActor(args.warmup_steps), checkpoint_cb, progress_cb], progress_bar=False)
     model.save(f'{log_dir}/final_model')
 
     export_dir = f'{log_dir}/exported/policies'
