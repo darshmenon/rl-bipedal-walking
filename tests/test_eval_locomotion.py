@@ -72,9 +72,10 @@ def test_argument_validation_rejects_vacuous_runs(tmp_path):
     from argparse import Namespace
     from humanoid.scripts.eval_locomotion import argument_error
     ok = Namespace(controller='lipm', model=None, episodes=10, push_episodes=5, episode_length_s=10.0,
-                   commands=[0.0, 0.2])
+                   commands=[0.0, 0.2], seed_offset=0)
     assert argument_error(ok) is None
     assert 'episodes' in argument_error(Namespace(**dict(vars(ok), episodes=0)))
+    assert 'seed_offset' in argument_error(Namespace(**dict(vars(ok), seed_offset=-1)))
     assert 'push_episodes' in argument_error(Namespace(**dict(vars(ok), push_episodes=-1)))
     assert 'episode_length_s' in argument_error(Namespace(**dict(vars(ok), episode_length_s=3.0)))
     assert '--model' in argument_error(Namespace(**dict(vars(ok), controller='policy')))

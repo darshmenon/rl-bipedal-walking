@@ -78,6 +78,8 @@ def argument_error(args):
     """A message if the arguments would give a meaningless or crashing run, else None."""
     if args.episodes < 1:
         return '--episodes must be at least 1'
+    if args.seed_offset < 0:
+        return '--seed_offset must not be negative'
     if args.push_episodes < 1:
         return '--push_episodes must be at least 1'
     if args.episode_length_s <= PUSH_START_S + PUSH_DURATION_S + 1.0:
@@ -101,7 +103,7 @@ def verdict(gate_results, upright_counts, push_episodes):
     return bool(all(r['passed'] for r in gate_results) and push_passes(upright_counts, push_episodes))
 
 
-def make_runner(kind, env, cmd, model=None, qp_kwargs=None):
+def make_runner(kind, env, cmd, model=None, qp_kwargs=None, stab_kwargs=None):
     """Return run(seed, direction=None, newtons=0) -> episode dict for the controller kind."""
     if kind == 'qp':
         from humanoid.walking.qp_walker import QPWalker  # needs osqp
@@ -119,7 +121,7 @@ def make_runner(kind, env, cmd, model=None, qp_kwargs=None):
         controller = policy_controller(load_policy(model))
     else:
         controller = walker_controller(LipmWalker(env.model, cmd),
-                                       StandingStabiliser(env.model) if kind == 'lipm_stab' else None)
+                                       StandingStabiliser(env.model, **(stab_kwargs or {})) if kind == 'lipm_stab' else None)
 
     def run(seed, direction=None, newtons=0.0):
         c = pushed_controller(controller, direction, newtons) if direction else controller
@@ -141,30 +143,35 @@ def main():
     parser.add_argument('--qp_foot_gain', type=float, default=1.0)
     parser.add_argument('--push_n', type=float, default=50.0)
     parser.add_argument('--push_episodes', type=int, default=5)
+    parser.add_argument('--seed_offset', type=int, default=0,
+                        help='added to every gate and push seed, for held-out seeds (default 0 keeps 0.. and 100..)')
+    parser.add_argument('--stab_roll_gain', type=float, default=10.0,
+                        help='lipm_stab only: ankle roll feedback gain on torso roll (roll rate gain is a tenth of it)')
     args = parser.parse_args()
     error = argument_error(args)
     if error:
         parser.error(error)
 
     qp = dict(dcm_gain=args.qp_dcm_gain, foot_gain=args.qp_foot_gain)
+    stab = dict(roll_gain=args.stab_roll_gain, roll_rate_gain=args.stab_roll_gain / 10.0)
     print('simulation only: MuJoCo, no hardware')
     env = MujocoHumanoidEnv(f'{LEGGED_GYM_ROOT_DIR}/resources/robots/XBot/mjcf/XBot-L-train.xml',
                             episode_length_s=args.episode_length_s)
     results = []
     for cmd in args.commands:
         env.cmd_vx = cmd
-        run = make_runner(args.controller, env, cmd, args.model, qp)
-        r = gate([run(seed) for seed in range(args.episodes)], cmd)
+        run = make_runner(args.controller, env, cmd, args.model, qp, stab)
+        r = gate([run(args.seed_offset + seed) for seed in range(args.episodes)], cmd)
         results.append(r)
         print(f'cmd {cmd:+.2f} survive {r["survival"]:.0%} alive {r["alive_s"]:.1f}s disp/cmd {r["disp_ratio"]:.2f} '
               f'heading {r["max_heading_deg"]:.1f} deg {"pass" if r["passed"] else "FAIL"}', flush=True)
 
     push_cmd = next((c for c in args.commands if c), 0.0)
     env.cmd_vx = push_cmd
-    run = make_runner(args.controller, env, push_cmd, args.model, qp)
+    run = make_runner(args.controller, env, push_cmd, args.model, qp, stab)
     upright = {}
     for direction in DIRECTIONS:
-        eps = [run(PUSH_SEED + i, direction, args.push_n) for i in range(args.push_episodes)]
+        eps = [run(args.seed_offset + PUSH_SEED + i, direction, args.push_n) for i in range(args.push_episodes)]
         upright[direction] = sum(not e['fell'] for e in eps)
         print(f'push {args.push_n:g} N {direction:8s} upright {upright[direction]}/{args.push_episodes} '
               f'at cmd {push_cmd:+.2f}', flush=True)
